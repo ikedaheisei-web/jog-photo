@@ -1,5 +1,5 @@
 /* オフライン用キャッシュ。アプリ更新時は VERSION を上げる */
-const VERSION = 'jog-photo-v0.1.0';
+const VERSION = 'jog-photo-v0.2.0';
 const FILES = ['./', 'index.html', 'style.css', 'lib.js', 'ledger.js', 'app.js', 'manifest.webmanifest',
   'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 

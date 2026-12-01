@@ -6,10 +6,11 @@ const LEDGER = (() => {
   const M = 70;                          // 余白
   const HEAD = 70;                       // ヘッダー高さ
 
-  function newPage() {
+  function newPage(scale = 1) {
     const cv = document.createElement('canvas');
-    cv.width = PW; cv.height = PH;
+    cv.width = Math.round(PW * scale); cv.height = Math.round(PH * scale);
     const ctx = cv.getContext('2d');
+    ctx.setTransform(scale, 0, 0, scale, 0, 0);
     ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, PW, PH);
     ctx.fillStyle = '#000'; ctx.strokeStyle = '#000';
     ctx.textBaseline = 'middle';
@@ -34,8 +35,8 @@ const LEDGER = (() => {
     return lines;
   }
 
-  function drawCover(project, count) {
-    const { cv, ctx } = newPage();
+  function drawCover(project, count, scale = 1) {
+    const { cv, ctx } = newPage(scale);
     txt(ctx, '工 事 写 真 台 帳', PW / 2, 380, 72, { bold: true, align: 'center' });
     ctx.lineWidth = 3;
     ctx.beginPath(); ctx.moveTo(PW / 2 - 330, 440); ctx.lineTo(PW / 2 + 330, 440); ctx.stroke();
@@ -66,8 +67,8 @@ const LEDGER = (() => {
     return cv;
   }
 
-  async function drawPage(project, items, pageNo, total) {
-    const { cv, ctx } = newPage();
+  async function drawPage(project, items, pageNo, total, scale = 1) {
+    const { cv, ctx } = newPage(scale);
     // ヘッダー
     txt(ctx, '工事写真台帳', M, M + HEAD / 2 - 10, 34, { bold: true });
     ctx.font = `24px ${FONT}`;
@@ -143,5 +144,20 @@ const LEDGER = (() => {
     }
     return makePdf(pages);
   }
-  return { build };
+
+  /* 画面プレビュー：1ページ描くごとに onPage(canvas, ページ番号 0=表紙) を呼ぶ。
+     isStale() が true を返したら中断 */
+  async function preview(project, photos, getBlob, scale, onPage, isStale) {
+    const per = 3;
+    const total = Math.ceil(photos.length / per);
+    onPage(drawCover(project, photos.length, scale), 0, total);
+    for (let p = 0; p < total; p++) {
+      if (isStale()) return;
+      const items = [];
+      for (const ph of photos.slice(p * per, p * per + per)) items.push({ photo: ph, blob: await getBlob(ph.id) });
+      if (isStale()) return;
+      onPage(await drawPage(project, items, p + 1, total, scale), p + 1, total);
+    }
+  }
+  return { build, preview };
 })();

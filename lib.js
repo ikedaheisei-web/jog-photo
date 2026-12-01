@@ -80,54 +80,107 @@ function fitText(ctx, text, maxW, size, weight = 'bold') {
   return s;
 }
 
-/* rows: [[ラベル, 値], ...]  黒板の高さを返す */
-function boardHeight(w, rows) {
-  const rowH = w * 0.085;
-  return rowH * rows.length + w * 0.02;
+/* 黒板の色 */
+const BOARD_STYLES = {
+  green: { name: '緑', bg: '#1d4a33', fg: '#ffffff', line: '#f2f2ea' },
+  black: { name: '黒', bg: '#1e1e1e', fg: '#ffffff', line: '#e6e6e6' },
+  white: { name: '白', bg: '#fbfbf6', fg: '#111111', line: '#333333' },
+  clear: { name: '透明', bg: 'rgba(0,0,0,0.38)', fg: '#ffffff', line: 'rgba(255,255,255,0.85)' },
+};
+/* 黒板の種類（レイアウト） */
+const BOARD_LAYOUTS = {
+  std: '標準',
+  title: '工事名見出し',
+  hole: '孔No.強調',
+  simple: '簡易',
+};
+/* rows: [[ラベル, 値, キー], ...] を種類ごとの行 {l, v, big} に変換 */
+const ROW_KEY = { '工事名': 'name', '撮影項目': 'item', '孔 No.': 'hole', '使用機械': 'machine', '撮影日': 'date' };
+function layoutRows(rows, layout) {
+  const R = rows.map(r => ({ l: r[0], v: r[1], k: r[2] || ROW_KEY[r[0]] || '' }));
+  switch (layout) {
+    case 'simple':
+      return R.filter(r => ['name', 'item', 'hole', 'machine', 'date'].includes(r.k));
+    case 'title':
+      return R.map(r => r.k === 'name' ? { v: r.v, big: true } : r);
+    case 'hole': {
+      const h = R.find(r => r.k === 'hole');
+      const out = R.filter(r => r.k !== 'hole');
+      if (h) out.push({ v: `孔 ${h.v}`, big: true });
+      return out;
+    }
+    default:
+      return R;
+  }
 }
-function drawBoard(ctx, x, y, w, rows) {
-  const rowH = w * 0.085, pad = w * 0.01;
-  const h = boardHeight(w, rows);
+const ROW_RATIO = 0.085, BIG_RATIO = 1.5;
+function boardHeight(w, rows, layout = 'std') {
+  const L = layoutRows(rows, layout), rowH = w * ROW_RATIO;
+  return L.reduce((a, r) => a + (r.big ? rowH * BIG_RATIO : rowH), 0) + w * 0.02;
+}
+/* opt: {style, layout} */
+function drawBoard(ctx, x, y, w, rows, opt = {}) {
+  const st = BOARD_STYLES[opt.style] || BOARD_STYLES.green;
+  const L = layoutRows(rows, opt.layout || 'std');
+  const rowH = w * ROW_RATIO, pad = w * 0.01, labW = w * 0.24;
+  const h = boardHeight(w, rows, opt.layout || 'std');
   ctx.save();
-  ctx.fillStyle = '#1d4a33';
+  ctx.fillStyle = st.bg;
   ctx.fillRect(x, y, w, h);
-  ctx.strokeStyle = '#f2f2ea';
+  ctx.strokeStyle = st.line;
   ctx.lineWidth = Math.max(1, w * 0.006);
   ctx.strokeRect(x + pad, y + pad, w - pad * 2, h - pad * 2);
-  const labW = w * 0.24;
   ctx.lineWidth = Math.max(1, w * 0.003);
-  ctx.beginPath();
-  ctx.moveTo(x + pad + labW, y + pad);
-  ctx.lineTo(x + pad + labW, y + h - pad);
-  for (let i = 1; i < rows.length; i++) {
-    const yy = y + pad + rowH * i;
-    ctx.moveTo(x + pad, yy); ctx.lineTo(x + w - pad, yy);
-  }
-  ctx.stroke();
-  ctx.fillStyle = '#ffffff';
+  ctx.fillStyle = st.fg;
   ctx.textBaseline = 'middle';
-  rows.forEach(([lab, val], i) => {
-    const cy = y + pad + rowH * i + rowH / 2;
-    fitText(ctx, lab, labW - w * 0.03, rowH * 0.5);
-    ctx.textAlign = 'center';
-    ctx.fillText(lab, x + pad + labW / 2, cy);
-    fitText(ctx, val || '', w - labW - pad * 2 - w * 0.04, rowH * 0.52);
-    ctx.textAlign = 'left';
-    ctx.fillText(val || '', x + pad + labW + w * 0.02, cy);
+  let yy = y + pad;
+  L.forEach((r, i) => {
+    const rh = r.big ? rowH * BIG_RATIO : rowH;
+    ctx.beginPath();
+    if (i) { ctx.moveTo(x + pad, yy); ctx.lineTo(x + w - pad, yy); }
+    if (!r.big) { ctx.moveTo(x + pad + labW, yy); ctx.lineTo(x + pad + labW, yy + rh); }
+    ctx.stroke();
+    const cy = yy + rh / 2;
+    if (r.big) {
+      fitText(ctx, r.v || '', w - pad * 2 - w * 0.06, rh * 0.62);
+      ctx.textAlign = 'center';
+      ctx.fillText(r.v || '', x + w / 2, cy);
+    } else {
+      fitText(ctx, r.l, labW - w * 0.03, rowH * 0.5);
+      ctx.textAlign = 'center';
+      ctx.fillText(r.l, x + pad + labW / 2, cy);
+      fitText(ctx, r.v || '', w - labW - pad * 2 - w * 0.04, rowH * 0.52);
+      ctx.textAlign = 'left';
+      ctx.fillText(r.v || '', x + pad + labW + w * 0.02, cy);
+    }
+    yy += rh;
   });
   ctx.restore();
   return h;
 }
-/* 写真canvasに黒板を合成 pos: bl/br/tl/tr  scale: 写真幅に対する黒板幅 */
-function composeBoard(cv, rows, pos = 'bl', scale = 0.4) {
-  const ctx = cv.getContext('2d');
-  const short = Math.min(cv.width, cv.height);
-  const w = Math.min(cv.width * 0.95, Math.max(short * scale * 1.1, cv.width * scale));
-  const h = boardHeight(w, rows);
+/* 黒板の位置パラメータ p: {bx, by, bw, style, layout}
+   bx, by = 左上位置（写真の幅・高さに対する割合）、bw = 黒板幅（写真の短辺に対する割合） */
+function boardRect(W, H, rows, p) {
+  const short = Math.min(W, H);
+  const w = Math.min(W, Math.max(short * 0.12, p.bw * short));
+  const h = Math.min(H, boardHeight(w, rows, p.layout));
+  const x = Math.min(Math.max(0, p.bx * W), W - w);
+  const y = Math.min(Math.max(0, p.by * H), H - h);
+  return { x, y, w, h };
+}
+/* 位置プリセット（左下など）からパラメータを作る  scale: 写真幅に対する黒板幅 */
+function presetParams(W, H, rows, pos, scale, style, layout) {
+  const short = Math.min(W, H);
+  const w = Math.min(W * 0.95, Math.max(short * scale * 1.1, W * scale));
+  const h = boardHeight(w, rows, layout);
   const m = short * 0.02;
-  const x = pos.endsWith('r') ? cv.width - w - m : m;
-  const y = pos.startsWith('t') ? m : cv.height - h - m;
-  drawBoard(ctx, x, y, w, rows);
+  const x = pos.endsWith('r') ? W - w - m : m;
+  const y = pos.startsWith('t') ? m : H - h - m;
+  return { bx: x / W, by: y / H, bw: w / short, style, layout };
+}
+function composeBoardAt(cv, rows, p) {
+  const r = boardRect(cv.width, cv.height, rows, p);
+  drawBoard(cv.getContext('2d'), r.x, r.y, r.w, rows, p);
 }
 
 /* ========== CRC32 / ZIP（無圧縮） ========== */
